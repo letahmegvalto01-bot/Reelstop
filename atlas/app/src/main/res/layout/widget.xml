@@ -1,0 +1,5 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:padding="8dp" android:background="@drawable/widget_bg">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ATLAS" android:textColor="#35E0FF" android:textSize="11sp" android:letterSpacing="0.3"/>
+    <TextView android:id="@+id/streak" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFB547" android:textSize="34sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#E8F1FF" android:textSize="12sp" android:gravity="center"/>
+</LinearLayout>

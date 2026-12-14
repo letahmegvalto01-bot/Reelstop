@@ -1,0 +1,26 @@
+name: ATLAS APK
+on:
+  push:
+    paths: ['atlas/**', '.github/workflows/atlas.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: gradle assembleDebug --no-daemon
+        working-directory: atlas
+      - run: |
+          cp atlas/app/build/outputs/apk/debug/app-debug.apk ATLAS.apk
+          gh release create "atlas-v${{ github.run_number }}" ATLAS.apk --latest=false --title "ATLAS ${{ github.run_number }}" --notes "Telepitheto APK"
+        env:
+          GH_TOKEN: ${{ github.token }}
