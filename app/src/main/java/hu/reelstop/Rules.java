@@ -12,6 +12,9 @@ public final class Rules {
         public final Set<String> ids = new HashSet<>();     // view azonosítók, "pkg:id/" nélkül
         public final Set<String> labels = new HashSet<>();  // szövegek és leírások
         public final Set<String> topLabels = new HashSet<>(); // a képernyő felső 15%-án
+        public final Set<String> selected = new HashSet<>(); // kiválasztott alsó fülek azonosítói
+        public boolean searching = false;
+        public int tabBarTop = 0, actionBarBottom = 0;
         public String url = "";
     }
 
@@ -48,6 +51,12 @@ public final class Rules {
         String u = url.toLowerCase().replaceFirst("^https?://", "").replaceFirst("^(www\\.|m\\.|vm\\.|vt\\.)", "");
         return u.startsWith("youtube.com/shorts") || u.startsWith("instagram.com/reel")
                 || u.startsWith("facebook.com/reel") || u.startsWith("tiktok.com");
+    }
+
+    /** Az Instagram kezdőlapja és felfedező oldala el legyen-e takarva. */
+    public static boolean hideFeed(String pkg, Snapshot s) {
+        if (!pkg.equals(IG) || classify(pkg, s) != Screen.OTHER) return false;
+        return s.selected.contains("feed_tab") || (s.selected.contains("search_tab") && !s.searching);
     }
 
     public static Screen classify(String pkg, Snapshot s) {

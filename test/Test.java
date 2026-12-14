@@ -42,6 +42,11 @@ public class Test {
         check(Rules.classify("com.zhiliaoapp.musically", s) == Screen.FEED, "tiktok feed");
         s = new Rules.Snapshot(); s.ids.add("reel_recycler");
         check(Rules.classify(YT, s) == Screen.VIDEO, "shorts");
+        s = new Rules.Snapshot(); s.selected.add("feed_tab");
+        check(Rules.hideFeed(IG, s), "feed takarva");
+        check(!Rules.hideFeed(YT, s), "csak instagram");
+        s.ids.add("direct_thread_header");
+        check(!Rules.hideFeed(IG, s), "chat nincs takarva");
         System.out.println("OK " + n);
     }
 }

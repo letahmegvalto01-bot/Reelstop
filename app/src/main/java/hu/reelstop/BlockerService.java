@@ -1,13 +1,20 @@
 package hu.reelstop;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
 import android.widget.Toast;
 
 public class BlockerService extends AccessibilityService {
@@ -18,6 +25,53 @@ public class BlockerService extends AccessibilityService {
     private long lastBlock = 0;
     private int repeats = 0;
     private String current = "";
+
+    private View cover;
+    private int coverTop, coverBottom;
+
+    private void showCover(Rules.Snapshot s) {
+        int h = getResources().getDisplayMetrics().heightPixels;
+        int top = s.actionBarBottom > 0 && s.actionBarBottom < h / 4 ? s.actionBarBottom : (int) (h * 0.11);
+        int bottom = s.tabBarTop > h / 2 ? s.tabBarTop : (int) (h * 0.89);
+        if (cover != null && top == coverTop && bottom == coverBottom) return;
+
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, bottom - top,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE);
+        lp.gravity = Gravity.TOP;
+        lp.y = top;
+        WindowManager wm = getSystemService(WindowManager.class);
+        if (cover == null) {
+            TextView t = new TextView(this);
+            t.setText("ReelStop\n\nA feed el van rejtve.");
+            t.setTextSize(18);
+            t.setGravity(Gravity.CENTER);
+            t.setBackgroundColor(Color.BLACK);
+            t.setTextColor(Color.GRAY);
+            t.setClickable(true);
+            cover = t;
+            wm.addView(cover, lp);
+        } else {
+            wm.updateViewLayout(cover, lp);
+        }
+        coverTop = top;
+        coverBottom = bottom;
+    }
+
+    private void hideCover() {
+        if (cover == null) return;
+        getSystemService(WindowManager.class).removeView(cover);
+        cover = null;
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        handler.removeCallbacks(scan);
+        hideCover();
+        return false;
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -31,6 +85,7 @@ public class BlockerService extends AccessibilityService {
             if (root != null && root.getPackageName() != null) {
                 current = root.getPackageName().toString();
                 gate.onForeground(current, now);
+                if (!current.equals(Rules.IG) && !current.equals(getPackageName())) hideCover();
             }
         }
         if (!pkg.equals(current) || !Rules.isWatched(pkg)) return;
@@ -59,6 +114,8 @@ public class BlockerService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || root.getPackageName() == null) return;
         String pkg = root.getPackageName().toString();
+        if (pkg.equals(getPackageName())) return; // a saját takarónk
+        if (!pkg.equals(Rules.IG)) hideCover();
         if (!Rules.isWatched(pkg)) return;
 
         Rules.Snapshot s = new Rules.Snapshot();
@@ -68,13 +125,24 @@ public class BlockerService extends AccessibilityService {
         SharedPreferences p = getSharedPreferences("app", MODE_PRIVATE);
         if (p.getBoolean("diag", false)) {
             // Csak azonosítók: üzenetek szövege nem kerül a naplóba.
-            String line = pkg + " " + screen + " " + s.ids + "\n";
+            String line = pkg + " " + screen + " " + s.ids + " sel=" + s.selected + "\n";
             String log = p.getString("log", "");
             if (!log.contains(line)) {
                 log = log + line;
                 if (log.length() > 20000) log = log.substring(log.length() - 20000);
                 p.edit().putString("log", log).apply();
             }
+        }
+
+        if (Rules.hideFeed(pkg, s)) {
+            showCover(s);
+            // Amíg takarunk, rendszeresen ellenőrizzük, hogy még a feeden vagyunk-e.
+            if (!scanPending) {
+                scanPending = true;
+                handler.postDelayed(scan, 500);
+            }
+        } else {
+            hideCover();
         }
 
         if (gate.onScreen(pkg, screen, s.url, SystemClock.uptimeMillis())) block(pkg, root);
@@ -93,6 +161,19 @@ public class BlockerService extends AccessibilityService {
         }
         Rect r = new Rect();
         n.getBoundsInScreen(r);
+        if (id != null) {
+            if (id.endsWith("/feed_tab") || id.endsWith("/search_tab")) {
+                boolean sel = n.isSelected();
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo c = n.getChild(i);
+                    if (c != null && c.isSelected()) sel = true;
+                }
+                if (sel) s.selected.add(id.substring(id.indexOf('/') + 1));
+            }
+            if (id.endsWith("/tab_bar")) s.tabBarTop = r.top;
+            if (id.endsWith("/action_bar_container")) s.actionBarBottom = r.bottom;
+            if (id.endsWith("/action_bar_search_edit_text") && n.isFocused()) s.searching = true;
+        }
         for (CharSequence c : new CharSequence[]{n.getText(), n.getContentDescription()}) {
             if (c == null || c.length() > 60) continue;
             String label = c.toString().trim().toLowerCase();
