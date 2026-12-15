@@ -13,7 +13,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -24,7 +26,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int CYAN = Color.rgb(53, 224, 255), AMBER = Color.rgb(255, 181, 71),
         TEXT = Color.rgb(232, 241, 255), PANEL = Color.rgb(17, 26, 41), BG = Color.rgb(7, 11, 18);
-    private static final String[] TABS = {"Központ", "Leckék", "ATLAS", "Beállítás"};
+    private static final String[] TABS = {"Központ", "Eredmények", "ATLAS", "Beállítás"};
     private Store s;
     private LinearLayout content, bar;
     private ScrollView scroll;
@@ -69,46 +71,133 @@ public class MainActivity extends Activity {
             t.setOnClickListener(v -> { tab = n; render(); scroll.scrollTo(0, 0); });
             bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        if (tab == 0) home(); else if (tab == 1) lessons(); else if (tab == 2) chat(); else settings();
+        if (tab == 0) home(); else if (tab == 1) results(); else if (tab == 2) chat(); else settings();
         StreakWidget.refresh(this);
     }
 
     private void home() {
-        content.addView(new RingView(this, s.streak()), new LinearLayout.LayoutParams(-1, dp(240)));
+        content.addView(new RingView(this, s.streak()), new LinearLayout.LayoutParams(-1, dp(220)));
         String status = s.coveredToday() ? "A mai nap biztosítva ✓" : "A mai nap még nyitott";
         if (s.excusable() == Store.today() - 1) status = "⚠ Tegnap kimaradt! Igazold ma, különben elvész a streak.";
-        TextView st = text(status + "\nRekord: " + s.best() + " nap", 15, s.coveredToday() ? CYAN : AMBER);
+        TextView st = text(status + "\nRekord: " + s.best() + " nap\nTöri: " + s.daysLeft(0) + " nap · Angol: " + s.daysLeft(1) + " nap",
+            15, s.coveredToday() ? CYAN : AMBER);
         st.setGravity(Gravity.CENTER);
         content.addView(st);
-        button("✓ Tanultam ma", this::logStudy);
-        if (s.excusable() >= 0) button("Nyomós okom van (" + (Logic.MAX_EXCUSES - s.excusesUsed()) + " igazolás maradt)", this::excuse);
+        card("Mai kérés: egy eredmény ebből\n" + Logic.CATS[s.weakest()], AMBER);
+        button("+ Pont és százalék beírása", () -> guard(() -> addResult(s.weakest())));
         for (int i = 0; i < 2; i++) {
-            int behind = s.behind(i);
-            card(Store.SUBJECTS[i] + " érettségi: még " + s.daysLeft(i) + " nap\nKövetkező: " + s.nextLesson(i)
-                + "\n" + (behind > 0 ? "Elmaradás: " + behind + " lecke" : "Tartod a tempót"), behind > 0 ? AMBER : TEXT);
+            final int subject = i;
+            button("✓ Átnéztem (" + Store.SUBJECTS[i] + "): " + s.topic(i), () -> guard(() -> {
+                s.reviewed(subject);
+                toast("Elmentve. Streak: " + s.streak() + " nap");
+                render();
+            }));
         }
+        if (s.excusable() >= 0) button("Nyomós okom van (" + (Logic.MAX_EXCUSES - s.excusesUsed()) + " igazolás maradt)", this::excuse);
     }
 
-    private void logStudy() {
-        if (s.coveredToday()) { toast("A mai nap már megvan."); return; }
-        if (s.excusable() == Store.today() - 1) {
-            new AlertDialog.Builder(this).setTitle("Tegnap kimaradt")
-                .setMessage("Ha volt nyomós okod, előbb igazold. Ha most tanulást rögzítesz, a streak 1-ről indul.")
-                .setPositiveButton("Igazolom", (d, w) -> excuse())
-                .setNegativeButton("Nem volt okom", (d, w) -> askStudy()).show();
-        } else askStudy();
+    /** Ha a tegnap még igazolható, előbb rákérdez, hogy ne vesszen el véletlenül a streak. */
+    private void guard(Runnable action) {
+        if (s.excusable() != Store.today() - 1) { action.run(); return; }
+        new AlertDialog.Builder(this).setTitle("Tegnap kimaradt")
+            .setMessage("Ha volt nyomós okod, előbb igazold. Ha most folytatod, a streak 1-ről indul.")
+            .setPositiveButton("Igazolom", (d, w) -> excuse())
+            .setNegativeButton("Nem volt okom", (d, w) -> action.run()).show();
     }
 
-    private void askStudy() {
-        EditText in = input("Mit tanultál ma? (min. 10 karakter)", "");
-        new AlertDialog.Builder(this).setTitle("Napi jelentés").setView(in).setPositiveButton("Küldés", (d, w) -> {
-            String note = in.getText().toString().trim();
-            if (note.length() < 10) { toast("Írj kicsit részletesebben."); return; }
-            s.study(note);
-            s.addChat(false, "Jelentés elfogadva. Streak: " + s.streak() + " nap. 🔥");
+    private void addResult(int preset) {
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        Spinner cat = new Spinner(this);
+        cat.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Logic.CATS));
+        cat.setSelection(preset);
+        EditText points = input("", ""), percent = input("Százalék", "");
+        int decimal = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        points.setInputType(decimal);
+        percent.setInputType(decimal);
+        final long[] day = {Store.today()};
+        TextView date = text("Dátum: " + LocalDate.ofEpochDay(day[0]) + " (módosítás)", 15, CYAN);
+        date.setPadding(0, dp(12), 0, dp(12));
+        date.setOnClickListener(v -> {
+            LocalDate now = LocalDate.ofEpochDay(day[0]);
+            DatePickerDialog picker = new DatePickerDialog(this, (x, y, m, d) -> {
+                day[0] = LocalDate.of(y, m + 1, d).toEpochDay();
+                date.setText("Dátum: " + LocalDate.ofEpochDay(day[0]) + " (módosítás)");
+            }, now.getYear(), now.getMonthValue() - 1, now.getDayOfMonth());
+            picker.getDatePicker().setMaxDate(System.currentTimeMillis());
+            picker.show();
+        });
+        // a két mező egymásból számolódik
+        points.addTextChangedListener(sync(points, percent, () -> Logic.percent(number(points), cat.getSelectedItemPosition())));
+        percent.addTextChangedListener(sync(percent, points, () -> Logic.points(number(percent), cat.getSelectedItemPosition())));
+        cat.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> a, View v, int pos, long id) {
+                points.setHint("Pont (max. " + Logic.MAX[pos] + ")");
+                float x = number(points);
+                percent.setText(Float.isNaN(x) ? "" : format(Logic.percent(x, pos)));
+            }
+            @Override public void onNothingSelected(AdapterView<?> a) { }
+        });
+        form.addView(cat);
+        form.addView(points);
+        form.addView(percent);
+        form.addView(date);
+        new AlertDialog.Builder(this).setTitle("Új eredmény").setView(form).setPositiveButton("Mentés", (d, w) -> {
+            int c = cat.getSelectedItemPosition();
+            float x = number(points);
+            if (!(x >= 0 && x <= Logic.MAX[c])) { toast("A pont 0 és " + Logic.MAX[c] + " között lehet. Nem mentettem."); return; }
+            s.addResult(new Store.Result(c, day[0], x));
             getSystemService(NotificationManager.class).cancel(Notify.MESSAGE);
+            toast("Elmentve: " + Math.round(Logic.percent(x, c)) + "%");
             render();
         }).setNegativeButton("Mégse", null).show();
+    }
+
+    private interface Value { float get(); }
+
+    private TextWatcher sync(EditText from, EditText to, Value value) {
+        return new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            @Override public void afterTextChanged(Editable e) {
+                if (!from.hasFocus()) return; // csak a kézzel írt mező írja a másikat
+                float x = value.get();
+                to.setText(Float.isNaN(x) ? "" : format(x));
+            }
+        };
+    }
+
+    private static float number(EditText e) {
+        try { return Float.parseFloat(e.getText().toString().replace(',', '.')); }
+        catch (NumberFormatException x) { return Float.NaN; }
+    }
+
+    private static String format(float x) {
+        float r = Math.round(x * 10) / 10f;
+        return r == (int) r ? String.valueOf((int) r) : String.valueOf(r);
+    }
+
+    private void results() {
+        button("+ Eredmény hozzáadása", () -> addResult(s.weakest()));
+        card(s.analysis(), TEXT);
+        List<Store.Result> list = s.results();
+        for (int c = 0; c < Logic.CATS.length; c++) {
+            List<Float> v = s.percents(c);
+            if (v.isEmpty()) continue;
+            card(Logic.CATS[c], CYAN);
+            content.addView(new ChartView(this, v), new LinearLayout.LayoutParams(-1, dp(140)));
+        }
+        if (list.isEmpty()) return;
+        content.addView(text("\nÖsszes eredmény (koppints a törléshez)", 16, CYAN));
+        for (int i = list.size() - 1; i >= 0; i--) {
+            final Store.Result r = list.get(i);
+            final int index = i;
+            TextView row = card(LocalDate.ofEpochDay(r.day) + " · " + Logic.CATS[r.cat] + "\n" + format(r.points) + " / "
+                + Logic.MAX[r.cat] + " pont · " + Math.round(r.percent()) + "%", TEXT);
+            row.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Törlöd ezt az eredményt?")
+                .setPositiveButton("Törlés", (d, w) -> { list.remove(index); s.saveResults(list); render(); })
+                .setNegativeButton("Mégse", null).show());
+        }
     }
 
     private void excuse() {
@@ -124,37 +213,6 @@ public class MainActivity extends Activity {
                 } else toast("Elfogyott a 30 napos igazoláskeret.");
             }).setNegativeButton("Mégse", null).show();
         }).show();
-    }
-
-    private void lessons() {
-        List<Store.Lesson> list = s.lessons();
-        button("+ Saját lecke", () -> {
-            EditText in = input("Lecke neve", "");
-            new AlertDialog.Builder(this).setTitle("Melyik tantárgyhoz?").setView(in)
-                .setPositiveButton("Angol", (d, w) -> addLesson("Angol", in))
-                .setNegativeButton("Töri", (d, w) -> addLesson("Töri", in)).show();
-        });
-        for (String subject : Store.SUBJECTS) {
-            content.addView(text(subject.toUpperCase(), 18, CYAN));
-            for (Store.Lesson l : list) {
-                if (!l.subject.equals(subject)) continue;
-                CheckBox box = new CheckBox(this);
-                box.setText(l.name);
-                box.setTextColor(TEXT);
-                box.setChecked(l.done);
-                box.setOnCheckedChangeListener((v, on) -> { l.done = on; s.save(list); });
-                content.addView(box);
-            }
-        }
-    }
-
-    private void addLesson(String subject, EditText in) {
-        String name = in.getText().toString().trim();
-        if (name.isEmpty()) return;
-        List<Store.Lesson> list = s.lessons();
-        list.add(new Store.Lesson(subject, name, false));
-        s.save(list);
-        render();
     }
 
     private void chat() {

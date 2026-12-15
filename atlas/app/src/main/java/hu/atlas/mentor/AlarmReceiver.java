@@ -21,7 +21,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
         int slot = i.getIntExtra("slot", 0);
         if (slot == 2) {
-            if (!s.coveredToday() && s.behind(0) + s.behind(1) > 0) Notify.call(c);
+            if (!s.coveredToday() && s.behind()) Notify.call(c);
         } else if (!s.coveredToday()) {
             String text = s.nextMessage();
             if (slot == 1 && s.streak() > 0) text += " ⚠ " + s.streak() + " napos streak a tét.";

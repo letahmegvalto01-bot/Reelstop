@@ -20,9 +20,9 @@ final class Ai {
             if (!claude) throw new Exception("add meg a modell nevét a Beállításokban");
             model = "claude-haiku-5-5";
         }
-        String system = "Te ATLAS vagy, egy szellemes, motiváló magyar tanulómentor. Magyarul, tömören válaszolj, az angol és történelem érettségire segíts. "
-            + "Adatok: streak " + s.streak() + " nap; töri " + s.daysLeft(0) + " nap, angol " + s.daysLeft(1) + " nap; következő leckék: "
-            + s.nextLesson(0) + " és " + s.nextLesson(1) + ". Ha a felhasználó rosszul van lelkileg, komolyan veszed, és megbízható felnőtthöz vagy segítő vonalhoz irányítod.";
+        String system = "Te ATLAS vagy, egy szellemes, motiváló magyar tanulómentor. Magyarul, tömören válaszolj. A felhasználó az emelt szintű töri és angol írásbelire készül (szóbeli nem érdekes). "
+            + "Adatok: streak " + s.streak() + " nap; töri " + s.daysLeft(0) + " nap, angol " + s.daysLeft(1) + " nap. Eredmények elemzése:\n" + s.analysis()
+            + "\nHa a felhasználó rosszul van lelkileg, komolyan veszed, és megbízható felnőtthöz vagy segítő vonalhoz irányítod.";
         JSONArray messages = new JSONArray();
         if (!claude) messages.put(new JSONObject().put("role", "system").put("content", system));
         // az utolsó pár üzenet, hogy emlékezzen a beszélgetésre (az első mindig a felhasználóé)

@@ -17,9 +17,10 @@ public class CallActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Store s = new Store(this);
-        int f = s.focus();
-        String speech = "Szia, itt ATLAS. " + s.behind(f) + " leckével el vagy maradva ebből: " + Store.SUBJECTS[f]
-            + ". A következő: " + s.nextLesson(f) + ". Még " + s.daysLeft(f) + " nap a vizsgáig. Adj nekem ma huszonöt percet!";
+        int cat = s.weakest(), f = cat / 2;
+        String speech = "Szia, itt ATLAS. " + (s.coveredToday() ? "" : "Ma még nem jelentkeztél. ")
+            + "Várok egy eredményt ebből: " + Logic.CATS[cat] + ". Vagy nézd át ezt a témakört: " + s.topic(f)
+            + ". Még " + s.daysLeft(f) + " nap a vizsgáig.";
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
